@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales Data Report</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 32px 16px; font: 17px/1.5 system-ui, sans-serif;
+         background: #f1f4f9; color: #1c2230; }
+  main { max-width: 640px; margin: auto; }
+  h1 { margin: 0 0 4px; font-size: 28px; line-height: 1.2; }
+  h2 { margin: 0 0 12px; font-size: 20px; }
+  p { margin: 0 0 12px; }
+  section { margin-top: 20px; padding: 20px; background: #fff;
+            border: 1px solid #d3d8e2; border-radius: 10px; }
+  label { display: block; margin-bottom: 12px; }
+  input { display: block; width: 100%; margin-top: 4px; font: inherit; }
+  button { margin: 0 8px 8px 0; padding: 10px 16px; font: inherit;
+           font-weight: 600; color: #fff; background: #1f4e96; border: 0;
+           border-radius: 6px; cursor: pointer; }
+  button:disabled { background: #6d7482; cursor: not-allowed; }
+  ul { margin: 0; padding-left: 22px; overflow-wrap: anywhere; }
+  pre { margin: 12px 0 0; overflow-x: auto; font-size: min(14px, 2.7vw); }
+  .error { color: #a32018; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sales Data Report</h1>
+  <div id="status" role="status">Loading Python. This can take a few seconds.</div>
+
+  <section>
+    <h2>Choose data</h2>
+    <p>The CSV file needs these columns: order_id, date (YYYY-MM-DD), product,
+       category, quantity, price. Your file is not uploaded anywhere.</p>
+    <label>CSV file <input id="file" type="file" accept=".csv" disabled></label>
+    <button id="sample" disabled>Use sample data</button>
+  </section>
+
+  <section>
+    <h2>Report</h2>
+    <div id="message">No report yet.</div>
+    <pre id="report" tabindex="0" hidden></pre>
+    <p></p>
+    <button id="download" disabled>Download report</button>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/pyodide@314.0.8/pyodide.js"></script>
+<script>
+// Pyodide runs Python inside the browser.
+// This page uses the same functions as the command-line app: report.py
+const $ = (id) => document.getElementById(id);
+let python, makeReport;
+
+async function getFile(name) {
+  const response = await fetch(name);
+  if (!response.ok) throw new Error(name + " was not found");
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+function show(name, data) {
+  try {
+    python.FS.writeFile("data.csv", data);
+    $("report").textContent = makeReport(name);
+    $("message").className = "";
+    $("message").textContent = "Report for " + name;
+    $("report").hidden = false;
+    $("download").disabled = false;
+  } catch (error) {
+    // The last line of a Python error looks like "ValueError: message".
+    const lastLine = error.message.trim().split("\n").pop();
+    $("message").className = "error";
+    $("message").textContent = "Error: " + lastLine.replace(/^\w+: /, "");
+    $("report").hidden = true;
+    $("download").disabled = true;
+  }
+}
+
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  if (file) show(file.name, new Uint8Array(await file.arrayBuffer()));
+};
+$("sample").onclick = async () => {
+  $("file").value = "";
+  show("sales.csv", await getFile("sales.csv"));
+};
+$("download").onclick = () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([$("report").textContent]));
+  link.download = "report.txt";
+  link.click();
+};
+
+async function start() {
+  try {
+    const code = await getFile("report.py");
+    python = await loadPyodide();
+    python.FS.writeFile("report.py", code);
+    makeReport = python.runPython(`
+from report import build_report, read_data
+lambda name: build_report(name, *read_data("data.csv"))
+`);
+    $("file").disabled = $("sample").disabled = false;
+    $("status").textContent = "Ready. Python is running in your browser.";
+  } catch (error) {
+    $("status").textContent = "Could not start: " + error.message;
+  }
+}
+start();
+</script>
+</body>
+</html>
